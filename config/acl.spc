@@ -1,0 +1,3 @@
+connection "acl" {
+    plugin = "acl"
+}
