@@ -6,7 +6,6 @@ import (
 	"github.com/openfga/go-sdk/client"
 	"github.com/turbot/steampipe-plugin-sdk/v5/grpc/proto"
 	"github.com/turbot/steampipe-plugin-sdk/v5/plugin"
-	"github.com/turbot/steampipe-plugin-sdk/v5/plugin/transform"
 	"time"
 )
 
@@ -17,44 +16,22 @@ func tableAclPermission() *plugin.Table {
 		List: &plugin.ListConfig{
 			Hydrate: checkPermission,
 			KeyColumns: []*plugin.KeyColumn{
-				{Name: "user_id", Require: plugin.Required},
-				{Name: "relation", Require: plugin.Required},
 				{Name: "object_type", Require: plugin.Required},
 				{Name: "object_id", Require: plugin.Required},
+				{Name: "subject_type", Require: plugin.Required},
+				{Name: "subject_id", Require: plugin.Required},
+				{Name: "relation", Require: plugin.Optional},
 			},
 		},
 		Columns: []*plugin.Column{
-			{
-				Name:        "user_id",
-				Type:        proto.ColumnType_STRING,
-				Description: "User identifier",
-			},
-			{
-				Name:        "relation",
-				Type:        proto.ColumnType_STRING,
-				Description: "Relation to check",
-			},
-			{
-				Name:        "object_type",
-				Type:        proto.ColumnType_STRING,
-				Description: "Object type",
-			},
-			{
-				Name:        "object_id",
-				Type:        proto.ColumnType_STRING,
-				Description: "Object identifier",
-			},
-			{
-				Name:        "allowed",
-				Type:        proto.ColumnType_BOOL,
-				Description: "Whether the permission is granted",
-			},
-			{
-				Name:        "checked_at",
-				Type:        proto.ColumnType_TIMESTAMP,
-				Description: "Timestamp of the check",
-				Transform:   transform.FromField("CheckedAt"),
-			},
+			{Name: "object_type", Type: proto.ColumnType_STRING, Description: "Logical type of the protected object"},
+			{Name: "object_id", Type: proto.ColumnType_STRING, Description: "Application-level identifier of the object"},
+			{Name: "subject_type", Type: proto.ColumnType_STRING, Description: "Type of the subject (e.g. 'user', 'group', 'service')"},
+			{Name: "subject_id", Type: proto.ColumnType_STRING, Description: "Identifier of the subject (user ID, group ID etc)"},
+			{Name: "relation", Type: proto.ColumnType_STRING, Description: "Relation to check(e.g. 'reader', 'writer')"},
+			{Name: "allowed", Type: proto.ColumnType_BOOL, Description: "Whether the permission is granted"},
+			{Name: "policy_version", Type: proto.ColumnType_STRING, Description: "Authorization model or snapshot version used to evaluate this permission."},
+			{Name: "evaluated_at", Type: proto.ColumnType_TIMESTAMP, Description: "Timestamp when this effective permission was evaluated"},
 		},
 	}
 }
@@ -68,22 +45,33 @@ type CheckPermissionRow struct {
 	CheckedAt  time.Time
 }
 
-func checkPermission(ctx context.Context, d *plugin.QueryData, h *plugin.HydrateData) (interface{}, error) {
-	fgaClient, err := Connect(ctx, d)
+// checkPermission Steampipe List 요청을 받아서 OpenFGA 쪽으로 위임하고 (subject, object, relation) 단위로 효과적인 권한을 스트리밍.
+func checkPermission(ctx context.Context, d *plugin.QueryData, h *plugin.HydrateData) (any, error) {
+	fgaClient, err := connect(ctx, d)
 	if err != nil {
 		return nil, err
 	}
 
-	userId := d.EqualsQuals["user_id"].GetStringValue()
-	relation := d.EqualsQuals["relation"].GetStringValue()
 	objectType := d.EqualsQuals["object_type"].GetStringValue()
 	objectId := d.EqualsQuals["object_id"].GetStringValue()
+	subjectType := d.EqualsQuals["subject_type"].GetStringValue()
+	subjectId := d.EqualsQuals["subject_id"].GetStringValue()
 
+	relation := ""
+	if v, ok := d.EqualsQuals["relation"]; ok {
+		relation = v.GetStringValue()
+	}
+
+	if subjectType == "" || subjectId == "" {
+		return nil, nil
+	}
+
+	user := fmt.Sprintf("%s:%s", subjectType, subjectId)
 	object := fmt.Sprintf("%s:%s", objectType, objectId)
 
 	// OpenFGA Check API 호출
 	checkRequest := client.ClientCheckRequest{
-		User:     userId,
+		User:     user,
 		Relation: relation,
 		Object:   object,
 	}
@@ -94,7 +82,7 @@ func checkPermission(ctx context.Context, d *plugin.QueryData, h *plugin.Hydrate
 	}
 
 	result := &CheckPermissionRow{
-		UserId:     userId,
+		UserId:     subjectId,
 		Relation:   relation,
 		ObjectType: objectType,
 		ObjectId:   objectId,

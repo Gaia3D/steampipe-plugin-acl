@@ -13,26 +13,27 @@ type aclConfig struct {
 }
 
 var ConfigSchema = map[string]*schema.Attribute{
-	"token": {
+	"api_url": {
 		Type: schema.TypeString,
 	},
-	"region": {
+	"api_token": {
 		Type: schema.TypeString,
 	},
-	"regions": {
-		Type: schema.TypeList,
-		Elem: &schema.Attribute{Type: schema.TypeString},
+	"store_id": {
+		Type: schema.TypeString,
+	},
+	"authorization_model_id": {
+		Type: schema.TypeString,
 	},
 }
 
-func ConfigInstance() any {
-	return &aclConfig{}
-}
-
-func getConfig(connection *plugin.Connection) aclConfig {
+func getConfig(connection *plugin.Connection) *aclConfig {
 	if connection == nil || connection.Config == nil {
-		return aclConfig{}
+		return &aclConfig{}
 	}
-	config, _ := connection.Config.(aclConfig)
+	config, ok := connection.Config.(*aclConfig)
+	if !ok {
+		return &aclConfig{}
+	}
 	return config
 }

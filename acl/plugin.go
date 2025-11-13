@@ -14,7 +14,9 @@ func Plugin(ctx context.Context) *plugin.Plugin {
 		//	ShouldIgnoreErrorFunc: isNotFoundError,
 		//},
 		ConnectionConfigSchema: &plugin.ConnectionConfigSchema{
-			NewInstance: ConfigInstance,
+			NewInstance: func() any {
+				return &aclConfig{}
+			},
 		},
 		TableMap: map[string]*plugin.Table{
 			"sys_acl_permission": tableAclPermission(),
